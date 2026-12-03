@@ -281,3 +281,7 @@ alias excel='open -a "Microsoft Excel"'
 
 # add a git commit alias that will add all changes and commit with a message
 alias gitac='git add -A && git commit -m'
+
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
+[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
