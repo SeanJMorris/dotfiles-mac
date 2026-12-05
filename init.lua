@@ -465,3 +465,307 @@ hs.hotkey.bind({}, "f13", function() jumpToChromeTab("CATCHALL: Lucidchart") end
 hs.urlevent.bind("jump-tab-dash", function()
   jumpToChromeTab("DASH - Service Workflowers: Lucidchart")
 end)  -- MEGA + d
+
+-- ACCESSIBILITY INSPECTOR: ctrl+option+cmd+p
+-- Hover the mouse over any button/tab/control and press the hotkey. Hammerspoon
+-- asks macOS "what is under the mouse?" via the Accessibility API and writes the
+-- answer (role, label, owning app/window, parent chain, clickable actions) to
+-- ~/.hammerspoon/ax_inspector.log. Used to learn the exact button names needed to
+-- automate the Google Meet screen-share flow. Read-only: it never clicks anything.
+local AX_LOG = os.getenv("HOME") .. "/.hammerspoon/ax_inspector.log"
+
+-- Short, single-line description of one accessibility element.
+local function axDescribe(el)
+  local function attr(name)
+    local ok, v = pcall(function() return el:attributeValue(name) end)
+    if not ok or v == nil then return nil end
+    v = tostring(v):gsub("%s+", " ")
+    if #v > 80 then v = v:sub(1, 80) .. "…" end
+    return v
+  end
+  local parts = {}
+  for _, name in ipairs({"AXRole", "AXSubrole", "AXTitle", "AXDescription",
+                         "AXValue", "AXIdentifier", "AXDOMIdentifier"}) do
+    local v = attr(name)
+    if v and v ~= "" then table.insert(parts, name:gsub("^AX", "") .. "=" .. v) end
+  end
+  return table.concat(parts, " | ")
+end
+
+hs.hotkey.bind({"ctrl", "alt", "cmd"}, "p", function()
+  local pos = hs.mouse.absolutePosition()
+  local el = hs.axuielement.systemElementAtPosition(pos)
+  if not el then hs.alert.show("Inspector: nothing readable under mouse") return end
+
+  -- Chrome hides its web-page buttons from Accessibility until asked. This flag
+  -- asks it to expose them (same thing a screen reader does). Harmless elsewhere.
+  local pid = el:pid()
+  local appEl = pid and hs.axuielement.applicationElementForPID(pid)
+  if appEl then pcall(function() appEl:setAttributeValue("AXManualAccessibility", true) end) end
+
+  local app = pid and hs.application.applicationForPID(pid)
+  local appName = app and (app:name() .. " [" .. tostring(app:bundleID()) .. "]") or "?"
+  local win = el:attributeValue("AXWindow")
+  local winTitle = win and win:attributeValue("AXTitle") or "?"
+  local ok, actions = pcall(function() return el:actionNames() end)
+  actions = (ok and actions) and table.concat(actions, ", ") or "none"
+
+  local lines = {
+    "=== " .. os.date("%Y-%m-%d %H:%M:%S") .. " ===",
+    "App:     " .. appName,
+    "Window:  " .. tostring(winTitle),
+    "Element: " .. axDescribe(el),
+    "Actions: " .. actions,
+    "Parents (nearest first):",
+  }
+  local parent, depth = el:attributeValue("AXParent"), 0
+  while parent and depth < 8 do
+    table.insert(lines, "  " .. axDescribe(parent))
+    parent, depth = parent:attributeValue("AXParent"), depth + 1
+  end
+
+  local f = io.open(AX_LOG, "a")
+  if f then f:write(table.concat(lines, "\n") .. "\n\n") f:close() end
+  hs.alert.show("Inspector: " .. (axDescribe(el) ~= "" and axDescribe(el) or "(unlabeled element)"), 3)
+end)
+
+-- GOOGLE MEET ONE-KEY SCREEN SHARE: hyper+r (Karabiner opens hammerspoon://meet-share)
+-- Replaces Sean's manual 6-step share routine. Every button was identified with the
+-- inspector above (ctrl+option+cmd+p). Rules agreed on 2026-12-03/04:
+--   * Only runs with exactly 3 monitors; otherwise says so and does nothing.
+--   * Shares the RIGHTMOST monitor (found by position, not name, because all three
+--     are identical "HP V27i" and macOS can renumber them).
+--   * Moves Meet to the CENTER monitor first, keeping its size.
+--   * If several Meet windows are in a call, uses the most recently focused one.
+--   * If already sharing, STOPS sharing (toggle). Changed from "do nothing" 2026-12-04.
+-- Each step waits for its button to appear (up to STEP_TIMEOUT seconds); if one never
+-- shows up, the script stops and says which step failed rather than guessing.
+local MEET_ID = "com.google.Chrome.app.kjgfgldnnfoeklkmfkjfagphfepbbdan"
+local STEP_TIMEOUT = 6
+local meetShareRunning = false
+
+-- Search an accessibility tree, breadth-first, for the first element where match(el)
+-- is true. maxNodes caps the work so a huge web page can't freeze Hammerspoon.
+local function axFind(root, match, maxNodes)
+  if not root then return nil end
+  -- head = next item to check, tail = last item added. (Don't use #queue here:
+  -- Lua's length operator is unreliable once early entries are set to nil.)
+  local queue, head, tail = {root}, 1, 1
+  maxNodes = maxNodes or 6000
+  while head <= tail and head <= maxNodes do
+    local el = queue[head]; queue[head] = nil; head = head + 1
+    local ok, hit = pcall(match, el)
+    if ok and hit then return el end
+    local okKids, kids = pcall(function() return el:attributeValue("AXChildren") end)
+    if okKids and kids then
+      for _, k in ipairs(kids) do tail = tail + 1; queue[tail] = k end
+    end
+  end
+  return nil
+end
+
+local function axAttr(el, name)
+  local ok, v = pcall(function() return el:attributeValue(name) end)
+  return ok and v or nil
+end
+
+-- Match on role plus title OR description (Chrome fills one or both).
+local function axIs(role, label)
+  return function(el)
+    if axAttr(el, "AXRole") ~= role then return false end
+    return axAttr(el, "AXTitle") == label or axAttr(el, "AXDescription") == label
+  end
+end
+
+-- Poll every 0.25s until finder() returns something, then call onFound(result).
+-- After STEP_TIMEOUT seconds, give up: show which step failed and unlock the script.
+local function waitFor(stepName, finder, onFound)
+  local deadline = hs.timer.secondsSinceEpoch() + STEP_TIMEOUT
+  local function attempt()
+    local result = finder()
+    if result then onFound(result) return end
+    if hs.timer.secondsSinceEpoch() > deadline then
+      hs.alert.show("Meet share stopped at: " .. stepName, 4)
+      meetShareRunning = false
+      return
+    end
+    hs.timer.doAfter(0.25, attempt)
+  end
+  attempt()
+end
+
+local function press(el) pcall(function() el:performAction("AXPress") end) end
+
+-- Chrome's floating "meet.google.com is sharing your screen." bar is its own window.
+local function chromeSharingBar()
+  local chrome = hs.application.get("com.google.Chrome")
+  if not chrome then return nil end
+  local appEl = hs.axuielement.applicationElement(chrome)
+  for _, w in ipairs(axAttr(appEl, "AXWindows") or {}) do
+    local t = axAttr(w, "AXTitle") or ""
+    if t:find("is sharing your screen", 1, true) then return w end
+  end
+  return nil
+end
+
+-- Hyper+R while already sharing = stop sharing (Sean's choice, 2026-12-04).
+-- Main route: Chrome's floating bar has a "Stop sharing" button that accepts an
+-- Accessibility press, and the bar still exists after "Hide" (it's just out of view).
+-- Backup route: Meet's own "Stop presenting" button, which needs a real click.
+local function stopMeetShare(meetEl)
+  meetShareRunning = true
+  local bar = chromeSharingBar()
+  local stopBtn = bar and axFind(bar, axIs("AXButton", "Stop sharing"), 300)
+  if stopBtn then
+    press(stopBtn)
+  else
+    local meetBtn = axFind(meetEl, axIs("AXButton", "Stop presenting"))
+    local pos, size = meetBtn and axAttr(meetBtn, "AXPosition"), meetBtn and axAttr(meetBtn, "AXSize")
+    if not (pos and size) then
+      hs.alert.show("Couldn't find a Stop sharing button - stop it in Meet", 4)
+      meetShareRunning = false
+      return
+    end
+    local originalMouse = hs.mouse.absolutePosition()
+    hs.eventtap.leftClick({x = pos.x + size.w / 2, y = pos.y + size.h / 2})
+    hs.mouse.absolutePosition(originalMouse)
+  end
+  -- Confirm it really stopped: Chrome removes its sharing bar when the share ends.
+  waitFor("confirming the share ended (check Meet)", function()
+    return (chromeSharingBar() == nil) or nil
+  end, function()
+    hs.alert.show("Stopped sharing")
+    meetShareRunning = false
+  end)
+end
+
+local function meetShare()
+  if meetShareRunning then return end
+
+  -- Rule: exactly three monitors. Sort them left -> right by their x position.
+  local screens = hs.screen.allScreens()
+  if #screens ~= 3 then
+    hs.alert.show("Meet share needs 3 monitors (found " .. #screens .. ") - share manually", 4)
+    return
+  end
+  table.sort(screens, function(a, b) return a:frame().x < b:frame().x end)
+  local centerScreen, rightScreen = screens[2], screens[3]
+
+  local meet = hs.application.get(MEET_ID)
+  if not meet then hs.alert.show("Not in a meeting (Google Meet isn't open)") return end
+  local meetEl = hs.axuielement.applicationElement(meet)
+  -- Ask Chrome to expose the page's buttons (what a screen reader would do).
+  pcall(function() meetEl:setAttributeValue("AXManualAccessibility", true) end)
+
+  if chromeSharingBar() then stopMeetShare(meetEl) return end
+
+  meetShareRunning = true
+
+  -- Find the in-call Meet window: most recently focused first (hs.window.orderedWindows
+  -- is front-to-back). "In a call" = the window has Meet's "Call controls" bar.
+  local function findCallWindow()
+    for _, win in ipairs(hs.window.orderedWindows()) do
+      local app = win:application()
+      if app and app:bundleID() == MEET_ID then
+        local winEl = hs.axuielement.windowElement(win)
+        local controls = axFind(winEl, function(el)
+          return axAttr(el, "AXSubrole") == "AXLandmarkRegion"
+             and axAttr(el, "AXTitle") == "Call controls"
+        end)
+        if controls then return {win = win, controls = controls} end
+      end
+    end
+    return nil
+  end
+
+  waitFor("finding a Meet call (are you in one?)", findCallWindow, function(call)
+    -- Second already-sharing check (in case Chrome's bar is missing): Meet shows
+    -- "You are presenting" / "Stop presenting" only when YOU share (seen 2026-12-04).
+    -- Deliberately not just "presenting", which would also match "Alex is presenting".
+    local presenting = axFind(hs.axuielement.windowElement(call.win), function(el)
+      local t, d = axAttr(el, "AXTitle"), axAttr(el, "AXDescription")
+      return t == "You are presenting" or d == "You are presenting" or t == "Stop presenting"
+    end)
+    if presenting then meetShareRunning = false stopMeetShare(meetEl) return end
+
+    -- Step 0: move Meet to the center monitor, keeping its size.
+    if call.win:screen() ~= centerScreen then call.win:moveToScreen(centerScreen, true, true) end
+    call.win:focus()
+
+    -- Step 1: Share screen. This one needs a REAL mouse click: Chrome only opens the
+    -- share dialog in response to a genuine user click (a security rule), and it
+    -- silently ignores an Accessibility "press" here (confirmed 2026-12-04).
+    local shareBtn = axFind(call.controls, axIs("AXButton", "Share screen"), 500)
+    if not shareBtn then
+      hs.alert.show("Meet share stopped at: Share screen button") meetShareRunning = false return
+    end
+    local originalMouse = hs.mouse.absolutePosition()
+    hs.timer.doAfter(0.3, function()  -- let the window finish moving before reading positions
+    local pos, size = axAttr(shareBtn, "AXPosition"), axAttr(shareBtn, "AXSize")
+    if not (pos and size) then
+      hs.alert.show("Meet share stopped at: Share screen button position") meetShareRunning = false return
+    end
+    local target = {x = pos.x + size.w / 2, y = pos.y + size.h / 2}
+    hs.mouse.absolutePosition(target)          -- hovering wakes Meet's control bar if hidden
+    hs.timer.doAfter(0.3, function() hs.eventtap.leftClick(target) end)
+
+    -- Step 2: "Entire Screen" tab in Chrome's share dialog.
+    waitFor("Entire Screen tab (did the share dialog open?)", function()
+      return axFind(meetEl, axIs("AXRadioButton", "Entire Screen"))
+    end, function(tab)
+      press(tab)
+
+      -- Step 3a: "Choose a screen" opens macOS's own picker.
+      waitFor("Choose a screen button", function()
+        return axFind(meetEl, axIs("AXButton", "Choose a screen"))
+      end, function(chooseBtn)
+        press(chooseBtn)
+
+        -- Step 3b: macOS picker (owned by Control Center). Each monitor gets a
+        -- "Share <monitor name>" button; press the rightmost monitor's.
+        local wanted = "Share " .. rightScreen:name()
+        local nudged = false
+        waitFor("macOS picker button '" .. wanted .. "'", function()
+          local cc = hs.application.get("com.apple.controlcenter")
+          local found = cc and axFind(hs.axuielement.applicationElement(cc),
+                                      axIs("AXButton", wanted), 800)
+          -- The button may only exist while the mouse is over that monitor;
+          -- if it hasn't appeared after ~1s, park the mouse there once.
+          if not found and not nudged then
+            nudged = true
+            hs.timer.doAfter(1, function()
+              local f = rightScreen:frame()
+              hs.mouse.absolutePosition({x = f.x + f.w / 2, y = f.y + f.h / 2})
+            end)
+          end
+          return found
+        end, function(screenBtn)
+          press(screenBtn)
+
+          -- Step 4: "Back to tab" restores the Meet window with the share preview.
+          waitFor("Back to tab button", function()
+            return axFind(meetEl, axIs("AXButton", "Back to tab"))
+          end, function(backBtn)
+            press(backBtn)
+
+            -- Step 5: "Hide" on Chrome's floating sharing bar.
+            waitFor("Hide link on sharing bar", function()
+              local bar = chromeSharingBar()
+              return bar and axFind(bar, axIs("AXLink", "Hide"), 300)
+            end, function(hideLink)
+              press(hideLink)
+              if call.win:isMinimized() then call.win:unminimize() end
+              if call.win:screen() ~= centerScreen then call.win:moveToScreen(centerScreen, true, true) end
+              hs.mouse.absolutePosition(originalMouse)  -- put the pointer back
+              hs.alert.show("Sharing " .. rightScreen:name() .. " (right monitor)")
+              meetShareRunning = false
+            end)
+          end)
+        end)
+      end)
+    end)
+    end)  -- closes the 0.3s pause before the real click
+  end)
+end
+
+hs.urlevent.bind("meet-share", meetShare)  -- hyper+r (karabiner.edn)

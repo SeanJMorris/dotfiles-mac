@@ -70,6 +70,48 @@ up as right shift + b sending ⌘+← instead of typing a capital B. This is
 distinct from the daemon/permissions failure above — `kbreset` fixes a
 *stuck-state* glitch, not a dead grabber daemon.
 
+## Google Meet one-key screen share: Hyper+R (updated FRI 2026-12-04)
+
+**What it does:** In a Google Meet call, Hyper+R runs the whole share routine:
+it moves Meet to the center monitor (keeping its size), clicks Share screen →
+Entire Screen → Choose a screen, picks the **rightmost** monitor in the macOS
+picker, then clicks "Back to tab" and "Hide" on Chrome's sharing bar. Pressed
+while already sharing, it **stops** sharing (toggle).
+
+**Where it lives:** `meetShare` / `stopMeetShare` in `init.lua`. Karabiner's
+Hyper+R rule opens `hammerspoon://meet-share` (out of F-keys).
+
+**Rules (Sean's decisions):**
+
+- Runs only with exactly 3 monitors; otherwise it says so and does nothing.
+- Picks the monitor by **position** (rightmost), not by name. All three are
+  identical "HP V27i" and macOS can renumber them (1)/(2)/(3) after a reconnect.
+- With several Meet calls open, it uses the most recently focused window.
+- "In a call" = the Meet window has the "Call controls" bar.
+
+**Lessons learned (2026-12-04):**
+
+- **Step 1 needs a real mouse click.** Chrome only opens the share dialog for a
+  genuine user click (a security rule), and silently ignores an Accessibility
+  "press". Every other step works with a press, except the Meet "Stop
+  presenting" button (backup stop route), which also gets a real click.
+- Chrome's "sharing your screen" bar still exists after "Hide" (just out of
+  view), so its "Stop sharing" button is the main stop route.
+- The share dialog and the macOS picker (owned by **Control Center**, not
+  Chrome) only exist while open, so the script waits for each button.
+- Lua gotcha: `#list` is unreliable once early entries are set to `nil`; the
+  tree search (`axFind`) tracks its own counter instead.
+- Hammerspoon's auto-reload doesn't notice edits through the `init.lua`
+  symlink. Reload from the terminal with
+  `hs -c 'hs.timer.doAfter(0.5, hs.reload)'` (a plain `hs.reload()` hangs the
+  `hs` command).
+
+**When it breaks:** The popup names the step it stopped at. The usual cause is
+Google renaming a button. Use the **inspector**: hover over the button, press
+**Ctrl+Option+Cmd+P**, and read `~/.hammerspoon/ax_inspector.log` for its new
+label. If the inspector only shows `AXGroup`/`AXEmptyGroup`, the button is under
+a decorative layer; search the window's element tree for the label instead.
+
 ## To Dos and Known Limitations
 
 ### Dotfiles to do

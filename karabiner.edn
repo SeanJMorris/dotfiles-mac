@@ -500,6 +500,12 @@
    :rules [[:n :f17 ["hyper" 1]]
            [:m :f18 ["hyper" 1]]]}
 
+  ;; GOOGLE MEET
+  ;; hyper+r -> one-key Google Meet screen share (init.lua, "meet-share").
+  ;; Out of F-keys, so it opens a hammerspoon:// link like MEGA+D does.
+  {:des "HYPER+R: GOOGLE MEET SHARE RIGHT MONITOR (via hammerspoon://meet-share)"
+   :rules [[:r "open -g 'hammerspoon://meet-share'" ["hyper" 1]]]}
+
   {:des "HYPER+C/V: COPY & PASTE"
    :rules [[:c :!Cc ["hyper" 1]]
            [:v :!Cv ["hyper" 1]]]}
