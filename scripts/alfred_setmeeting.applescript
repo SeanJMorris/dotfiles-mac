@@ -24,16 +24,40 @@ on run argv
 	set nowMins to (hours of nowDate) * 60 + (minutes of nowDate)
 	set startMins to ((nowMins div 30) + 1) * 30
 
-	-- Show the dialog, defaulting to that rounded-up time.
-	-- Returns {hour 1-12, minute 0-59, PM?, CT?, MT?, PT?, TPH?}, or false if cancelled
-	set dlg to my showDialog(startMins mod 1440)
+	-- Pre-fill the text boxes with that rounded-up time
+	set defMins to startMins mod 1440
+	set defH12 to (defMins div 60) mod 12
+	if defH12 = 0 then set defH12 to 12
+	set defMinText to text -2 thru -1 of ("0" & (defMins mod 60))
+	if defMins < 720 then
+		set defAmPm to "AM"
+	else
+		set defAmPm to "PM"
+	end if
+	-- {hour text, minute text, AM/PM text, checkbox states, error message}
+	-- Only Mountain (SLC) is checked by default (as of 11/10/26)
+	set prefill to {defH12 as text, defMinText, defAmPm, {0, 1, 0, 0}, ""}
+
+	-- Show the dialog until a valid time is entered or it's cancelled.
+	-- An invalid time re-opens the dialog with your entries kept and an error shown.
+	repeat
+		-- Returns {hour text, minute text, AM/PM text, {CT, MT, PT, TPH states}}, or false if cancelled
+		set dlg to my showDialog(prefill)
+		if dlg is false then exit repeat
+		set {hourText, minText, ampmText, boxStates} to dlg
+		-- Returns {hour 1-12, minute 0-59, PM?} if valid, or an error message (text) if not
+		set checked to my validateTime(hourText, minText, ampmText)
+		if class of checked is list then exit repeat
+		set prefill to {hourText, minText, ampmText, boxStates, checked}
+	end repeat
 
 	-- Return focus to the original app, raising ONLY its active window
 	frontApp's activateWithOptions:2
 	delay 0.1
 
 	if dlg is false then return ""
-	set {pickHour, pickMin, isPM, wantCT, wantMT, wantPT, wantTPH} to dlg
+	set {pickHour, pickMin, isPM} to checked
+	set {wantCT, wantMT, wantPT, wantTPH} to {(item 1 of boxStates) = 1, (item 2 of boxStates) = 1, (item 3 of boxStates) = 1, (item 4 of boxStates) = 1}
 
 	-- Convert 12-hour pick to minutes since midnight (12 AM = 0, 12 PM = 720)
 	set etMins to (pickHour mod 12) * 60 + pickMin
@@ -65,67 +89,44 @@ on run argv
 	return output
 end run
 
--- Native dialog: hour / minute / AM-PM dropdowns + four checkboxes (only Mountain checked by default)
--- defaultMins = default time as minutes since midnight (always :00 or :30)
-on showDialog(defaultMins)
+-- Native dialog: hour / minute / AM-PM text boxes + four checkboxes
+-- prefill = {hour text, minute text, AM/PM text, {CT, MT, PT, TPH states (1 = checked)}, error message ("" = none)}
+on showDialog(prefill)
+	set {hourText, minText, ampmText, boxStates, errMsg} to prefill
 	set NSApp to current application's NSApplication's sharedApplication()
 	NSApp's setActivationPolicy:1 -- accessory: can take focus, no Dock icon
 
-	-- Accessory view holding the dropdowns and checkboxes
+	-- Accessory view holding the text boxes and checkboxes
 	set acc to current application's NSView's alloc()'s initWithFrame:{{0, 0}, {300, 134}}
 
-	-- Hour dropdown: 1-12
-	set hourTitles to {}
-	repeat with h from 1 to 12
-		set end of hourTitles to (h as text)
-	end repeat
-	set hourPop to current application's NSPopUpButton's alloc()'s initWithFrame:{{0, 104}, {70, 26}} pullsDown:false
-	hourPop's addItemsWithTitles:hourTitles
+	-- Three text boxes: hour [ : ] minute, then AM/PM. Tab moves between them.
+	set hourField to current application's NSTextField's alloc()'s initWithFrame:{{0, 106}, {44, 22}}
+	hourField's setStringValue:hourText
+	hourField's setPlaceholderString:"h"
+	set colonLbl to current application's NSTextField's labelWithString:":"
+	colonLbl's setFrameOrigin:{48, 108}
+	set minField to current application's NSTextField's alloc()'s initWithFrame:{{58, 106}, {44, 22}}
+	minField's setStringValue:minText
+	minField's setPlaceholderString:"mm"
+	set ampmField to current application's NSTextField's alloc()'s initWithFrame:{{112, 106}, {50, 22}}
+	ampmField's setStringValue:ampmText
+	ampmField's setPlaceholderString:"AM/PM"
 
-	-- Minute dropdown: 00, 30, 15 first (most common), then 01-59 without repeats
-	set minTitles to {"00", "30", "15"}
-	repeat with m from 1 to 59
-		if m is not 15 and m is not 30 then set end of minTitles to text -2 thru -1 of ("0" & m)
-	end repeat
-	set minPop to current application's NSPopUpButton's alloc()'s initWithFrame:{{78, 104}, {70, 26}} pullsDown:false
-	minPop's addItemsWithTitles:minTitles
+	acc's addSubview:hourField
+	acc's addSubview:colonLbl
+	acc's addSubview:minField
+	acc's addSubview:ampmField
 
-	-- AM/PM dropdown
-	set ampmPop to current application's NSPopUpButton's alloc()'s initWithFrame:{{156, 104}, {75, 26}} pullsDown:false
-	ampmPop's addItemsWithTitles:{"AM", "PM"}
-
-	-- Pre-select the default time
-	set h24 to defaultMins div 60
-	set h12 to h24 mod 12
-	if h12 = 0 then set h12 to 12
-	hourPop's selectItemAtIndex:(h12 - 1)
-	if (defaultMins mod 60) = 30 then
-		minPop's selectItemAtIndex:1 -- "30"
-	else
-		minPop's selectItemAtIndex:0 -- "00"
-	end if
-	if h24 < 12 then
-		ampmPop's selectItemAtIndex:0
-	else
-		ampmPop's selectItemAtIndex:1
-	end if
-
-	acc's addSubview:hourPop
-	acc's addSubview:minPop
-	acc's addSubview:ampmPop
-
-	-- Checkboxes: 'Mountain (SLC)' is the only option on by default as of 11/10/26
-	-- One per row, top to bottom (y is measured up from the bottom of the view)
+	-- Checkboxes, one per row, top to bottom (y is measured up from the bottom of the view)
 	set cbCT to current application's NSButton's checkboxWithTitle:"Central" target:(missing value) action:(missing value)
 	set cbMT to current application's NSButton's checkboxWithTitle:"Mountain (SLC)" target:(missing value) action:(missing value)
 	set cbPT to current application's NSButton's checkboxWithTitle:"Pacific" target:(missing value) action:(missing value)
 	set cbTPH to current application's NSButton's checkboxWithTitle:"Philippines" target:(missing value) action:(missing value)
 	set ys to {72, 50, 28, 6}
 	set boxes to {cbCT, cbMT, cbPT, cbTPH}
-	set defaultOn to {0, 1, 0, 0} -- 1 = checked: Central, Mountain, Pacific, Philippines
 	repeat with i from 1 to 4
 		set cb to item i of boxes
-		(cb's setState:(item i of defaultOn))
+		(cb's setState:(item i of boxStates))
 		(cb's setFrameOrigin:{0, item i of ys})
 		(acc's addSubview:cb)
 	end repeat
@@ -143,7 +144,11 @@ on showDialog(defaultMins)
 	if clockIcon is missing value then set clockIcon to current application's NSImage's alloc()'s initWithSize:{1, 1}
 	alert's setIcon:clockIcon
 	alert's setMessageText:"Set Meeting"
-	alert's setInformativeText:"Meeting time (ET):"
+	if errMsg is "" then
+		alert's setInformativeText:"Meeting time (ET):"
+	else
+		alert's setInformativeText:("⚠️ " & errMsg & return & return & "Meeting time (ET):")
+	end if
 	set my okBtn to alert's addButtonWithTitle:"OK" -- Return
 	set my cancelBtn to alert's addButtonWithTitle:"Cancel" -- Escape
 	alert's setAccessoryView:acc
@@ -151,10 +156,11 @@ on showDialog(defaultMins)
 	set my alertWin to alert's |window|()
 
 	-- Tab order: hour -> minute -> AM/PM -> checkboxes -> buttons.
-	-- Start with keyboard focus on the hour dropdown.
+	-- Start with keyboard focus on the hour box (its text is selected,
+	-- so typing replaces the pre-filled value).
 	alertWin's setAutorecalculatesKeyViewLoop:true
-	alertWin's setInitialFirstResponder:hourPop
-	alertWin's makeFirstResponder:hourPop
+	alertWin's setInitialFirstResponder:hourField
+	alertWin's makeFirstResponder:hourField
 
 	-- macOS normally sends Return to the default (OK) button no matter which
 	-- button is focused. This timer checks focus while the dialog is open and,
@@ -167,11 +173,48 @@ on showDialog(defaultMins)
 	returnTimer's invalidate()
 	if response is not 1000 then return false -- 1000 = first button (OK)
 
-	set pickHour to ((hourPop's indexOfSelectedItem()) as integer) + 1
-	set pickMin to ((minPop's titleOfSelectedItem()) as text) as integer
-	set isPM to ((ampmPop's indexOfSelectedItem()) as integer) = 1
-	return {pickHour, pickMin, isPM,((cbCT's state()) as integer) = 1, ((cbMT's state()) as integer) = 1, ((cbPT's state()) as integer) = 1, ((cbTPH's state()) as integer) = 1}
+	-- Hand back exactly what was typed (spaces trimmed); validateTime checks it
+	set ws to current application's NSCharacterSet's whitespaceAndNewlineCharacterSet()
+	set outHour to ((hourField's stringValue())'s stringByTrimmingCharactersInSet:ws) as text
+	set outMin to ((minField's stringValue())'s stringByTrimmingCharactersInSet:ws) as text
+	set outAmPm to ((ampmField's stringValue())'s stringByTrimmingCharactersInSet:ws) as text
+	set outStates to {}
+	repeat with cb in boxes
+		set end of outStates to ((cb's state()) as integer)
+	end repeat
+	return {outHour, outMin, outAmPm, outStates}
 end showDialog
+
+-- Check the typed time is real. Returns {hour 1-12, minute 0-59, PM?} if valid,
+-- or an error message (text) explaining what's wrong.
+on validateTime(hourText, minText, ampmText)
+	if not my isDigits(hourText, 2) then return "Hour must be a number from 1 to 12."
+	set h to hourText as integer
+	if h < 1 or h > 12 then return "Hour must be a number from 1 to 12."
+	if not my isDigits(minText, 2) then return "Minute must be a number from 00 to 59."
+	set m to minText as integer
+	if m > 59 then return "Minute must be a number from 00 to 59."
+	-- AppleScript text comparison ignores case, so "pm", "Pm", "PM" all match
+	if ampmText is in {"AM", "A"} then
+		set isPM to false
+	else if ampmText is in {"PM", "P"} then
+		set isPM to true
+	else
+		return "Type AM or PM."
+	end if
+	return {h, m, isPM}
+end validateTime
+
+-- True if s is 1 to maxLen characters, all of them 0-9
+-- (guards against things like "1.5" or "3a", which AppleScript would otherwise round or reject)
+on isDigits(s, maxLen)
+	set n to length of s
+	if n < 1 or n > maxLen then return false
+	repeat with c in characters of s
+		if (c as text) is not in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"} then return false
+	end repeat
+	return true
+end isDigits
 
 -- Called by the timer: Return goes to Cancel when Cancel has focus, else to OK
 on syncReturnKey:theTimer
