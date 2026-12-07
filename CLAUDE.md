@@ -70,10 +70,10 @@ up as right shift + b sending ⌘+← instead of typing a capital B. This is
 distinct from the daemon/permissions failure above — `kbreset` fixes a
 *stuck-state* glitch, not a dead grabber daemon.
 
-## Google Meet one-key screen share: Hyper+R (updated FRI 2026-12-04)
+## Google Meet one-key screen share: Hyper+R (updated SUN 2026-12-06)
 
 **What it does:** In a Google Meet call, Hyper+R runs the whole share routine:
-it moves Meet to the center monitor (keeping its size), clicks Share screen →
+it moves Meet to the monitor just left of the shared one (keeping its size), clicks Share screen →
 Entire Screen → Choose a screen, picks the **rightmost** monitor in the macOS
 picker, then clicks "Back to tab" and "Hide" on Chrome's sharing bar. Pressed
 while already sharing, it **stops** sharing (toggle).
@@ -83,7 +83,8 @@ Hyper+R rule opens `hammerspoon://meet-share` (out of F-keys).
 
 **Rules (Sean's decisions):**
 
-- Runs only with exactly 3 monitors; otherwise it says so and does nothing.
+- Runs with 2 or 3 monitors; otherwise it says so and does nothing. With 3,
+  Meet goes to the center monitor; with 2, to the left one (added 2026-12-06).
 - Picks the monitor by **position** (rightmost), not by name. All three are
   identical "HP V27i" and macOS can renumber them (1)/(2)/(3) after a reconnect.
 - With several Meet calls open, it uses the most recently focused window.

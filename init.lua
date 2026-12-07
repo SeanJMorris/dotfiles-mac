@@ -532,10 +532,12 @@ end)
 -- GOOGLE MEET ONE-KEY SCREEN SHARE: hyper+r (Karabiner opens hammerspoon://meet-share)
 -- Replaces Sean's manual 6-step share routine. Every button was identified with the
 -- inspector above (ctrl+option+cmd+p). Rules agreed on 2026-12-03/04:
---   * Only runs with exactly 3 monitors; otherwise says so and does nothing.
+--   * Runs with 2 or 3 monitors; otherwise says so and does nothing.
+--     (2-monitor support added 2026-12-06.)
 --   * Shares the RIGHTMOST monitor (found by position, not name, because all three
 --     are identical "HP V27i" and macOS can renumber them).
---   * Moves Meet to the CENTER monitor first, keeping its size.
+--   * First moves Meet, keeping its size, to the monitor just left of the shared one:
+--     the CENTER monitor with 3 monitors, the LEFT monitor with 2.
 --   * If several Meet windows are in a call, uses the most recently focused one.
 --   * If already sharing, STOPS sharing (toggle). Changed from "do nothing" 2026-12-04.
 -- Each step waits for its button to appear (up to STEP_TIMEOUT seconds); if one never
@@ -642,14 +644,15 @@ end
 local function meetShare()
   if meetShareRunning then return end
 
-  -- Rule: exactly three monitors. Sort them left -> right by their x position.
+  -- Rule: two or three monitors. Sort them left -> right by their x position.
   local screens = hs.screen.allScreens()
-  if #screens ~= 3 then
-    hs.alert.show("Meet share needs 3 monitors (found " .. #screens .. ") - share manually", 4)
+  if #screens ~= 2 and #screens ~= 3 then
+    hs.alert.show("Meet share needs 2 or 3 monitors (found " .. #screens .. ") - share manually", 4)
     return
   end
   table.sort(screens, function(a, b) return a:frame().x < b:frame().x end)
-  local centerScreen, rightScreen = screens[2], screens[3]
+  -- Share the rightmost; Meet goes on the one just left of it (center of 3, left of 2).
+  local meetScreen, rightScreen = screens[#screens - 1], screens[#screens]
 
   local meet = hs.application.get(MEET_ID)
   if not meet then hs.alert.show("Not in a meeting (Google Meet isn't open)") return end
@@ -688,8 +691,8 @@ local function meetShare()
     end)
     if presenting then meetShareRunning = false stopMeetShare(meetEl) return end
 
-    -- Step 0: move Meet to the center monitor, keeping its size.
-    if call.win:screen() ~= centerScreen then call.win:moveToScreen(centerScreen, true, true) end
+    -- Step 0: move Meet to its monitor (center of 3, left of 2), keeping its size.
+    if call.win:screen() ~= meetScreen then call.win:moveToScreen(meetScreen, true, true) end
     call.win:focus()
 
     -- Step 1: Share screen. This one needs a REAL mouse click: Chrome only opens the
@@ -755,7 +758,7 @@ local function meetShare()
             end, function(hideLink)
               press(hideLink)
               if call.win:isMinimized() then call.win:unminimize() end
-              if call.win:screen() ~= centerScreen then call.win:moveToScreen(centerScreen, true, true) end
+              if call.win:screen() ~= meetScreen then call.win:moveToScreen(meetScreen, true, true) end
               hs.mouse.absolutePosition(originalMouse)  -- put the pointer back
               hs.alert.show("Sharing " .. rightScreen:name() .. " (right monitor)")
               meetShareRunning = false
