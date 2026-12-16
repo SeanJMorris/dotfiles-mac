@@ -168,7 +168,12 @@ None yet identified.
 
 1. The shortcut to go to a specific tab brings all windows to the front.
 2. Fix Alfred not showing same options as standard Spotlight.
-3. Banner be gone doesn't work with Granola and Zoom messages.
+3. Banner be gone doesn't work with Granola and Zoom messages (or Google Meet).
+   Fix attempted 2026-12-15, **not yet tested on a real Meet/Zoom/Granola
+   notification**: the workflow now runs `scripts/alfred_clear_notifications.js`
+   (searches every Notification Center window, presses "Close"/"Clear All" by
+   name, never presses a notification's own buttons). Backup of the original
+   workflow: `info.plist.backup-2026-12-15` in the Banner Be Gone workflow folder.
 4. Make the modal appear on all windows instead of just one. (Sean confirmed that this can't be done).
 5. Set up capslock+j and capslock+k to scroll through alfred results only when alfred is the open application.
 
