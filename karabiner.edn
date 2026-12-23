@@ -134,43 +134,48 @@
 ;;     [{:key :m :modi {:optional [:any]}} [:open-app "Messages"]                                                   ["hyper_sublayer_o" 1]]
 ;;    ]}
 
-  ;; HYPER-A-SHIFT: same motions as HYPER-A but with Shift held, i.e. text SELECTION.
-  ;; Enter by holding a (nav layer) then s. Must sit ABOVE HYPER-A (so these shifted rules win
-  ;; when hyper_sublayer_a_shift=1) and ABOVE HYPER-S (so caps+a+s selects instead of opening
-  ;; the System layer — first-match on the s trigger).
-  {:des "HYPER-A-SHIFT: TEXT SELECTION LAYER (hold a, then s)"
+  ;; HYPER-BACKSPACE-SHIFT: same motions as HYPER-BACKSPACE but with Shift held, i.e. text SELECTION.
+  ;; Enter by holding backspace (nav layer) then e. Must sit ABOVE HYPER-BACKSPACE (so these shifted
+  ;; rules win when hyper_sublayer_text_selection=1) and ABOVE HYPER-S (so caps+backspace+s selects instead
+  ;; of opening the System layer — first-match on the e trigger).
+  {:des "HYPER-BACKSPACE-SHIFT: TEXT SELECTION LAYER (hold backspace, then e)"
    :rules [
-    ;; Activate on s (only while already in the A layer); cleared on key-up
-    [{:key :s :modi {:optional [:any]}} ["hyper_sublayer_a_shift" 1] ["hyper_sublayer_a" 1] {:afterup ["hyper_sublayer_a_shift" 0]}]
+    ;; Activate on e (only while already in the A layer); cleared on key-up
+    [{:key :e :modi {:optional [:any]}} ["hyper_sublayer_text_selection" 1] ["hyper_sublayer_text_navigation" 1] {:afterup ["hyper_sublayer_text_selection" 0]}]
 
-    [{:key :h :modi {:optional [:any]}} :!Sleft_arrow  ["hyper_sublayer_a_shift" 1]]
-    [{:key :j :modi {:optional [:any]}} :!Sdown_arrow  ["hyper_sublayer_a_shift" 1]]
-    [{:key :k :modi {:optional [:any]}} :!Sup_arrow    ["hyper_sublayer_a_shift" 1]]
-    [{:key :l :modi {:optional [:any]}} :!Sright_arrow ["hyper_sublayer_a_shift" 1]]
+    [{:key :j :modi {:optional [:any]}} :!Sleft_arrow  ["hyper_sublayer_text_selection" 1]]
+    [{:key :k :modi {:optional [:any]}} :!Sdown_arrow  ["hyper_sublayer_text_selection" 1]]
+    [{:key :i :modi {:optional [:any]}} :!Sup_arrow    ["hyper_sublayer_text_selection" 1]]
+    [{:key :l :modi {:optional [:any]}} :!Sright_arrow ["hyper_sublayer_text_selection" 1]]
 
-    [{:key :i :modi {:optional [:any]}} :!SOleft_arrow  ["hyper_sublayer_a_shift" 1]]
-    [{:key :o :modi {:optional [:any]}} :!SOright_arrow ["hyper_sublayer_a_shift" 1]]
+    [{:key :u :modi {:optional [:any]}} :!SOleft_arrow  ["hyper_sublayer_text_selection" 1]]
+    [{:key :o :modi {:optional [:any]}} :!SOright_arrow ["hyper_sublayer_text_selection" 1]]
 
-    [{:key :u :modi {:optional [:any]}} :!SCleft_arrow  ["hyper_sublayer_a_shift" 1]]
-    [{:key :p :modi {:optional [:any]}} :!SCright_arrow ["hyper_sublayer_a_shift" 1]]
+    [{:key :y :modi {:optional [:any]}} :!SCleft_arrow  ["hyper_sublayer_text_selection" 1]]
+    [{:key :p :modi {:optional [:any]}} :!SCright_arrow ["hyper_sublayer_text_selection" 1]]
 
    ]}
 
-  {:des "HYPER-A: VIM NAVIGATION LAYER FOR TEXT EDITING"
+  {:des "HYPER-BACKSPACE: BASIC NAVIGATION LAYER FOR TEXT EDITING"
    :rules [
-    ;; Activate sublayer on hold; cleared on key-up
-    [{:key :a :modi {:optional [:any]}} ["hyper_sublayer_a" 1] ["hyper" 1] {:afterup ["hyper_sublayer_a" 0]}]
+    ;; Activate sublayer on hold; cleared on key-up.
+    ;; Trigger moved from a to backspace on 2026-12-19, and the variables were renamed
+    ;; (hyper_sublayer_a -> _text_navigation, hyper_sublayer_a_shift -> _text_selection).
+    ;; kbreset in zshrc resets these by name, so rename it there too if they ever change.
+    [{:key :delete_or_backspace :modi {:optional [:any]}} ["hyper_sublayer_text_navigation" 1] ["hyper" 1] {:afterup ["hyper_sublayer_text_navigation" 0]}]
 
-    [{:key :h :modi {:optional [:any]}} :left_arrow ["hyper_sublayer_a" 1]]
-    [{:key :j :modi {:optional [:any]}} :down_arrow ["hyper_sublayer_a" 1]]
-    [{:key :k :modi {:optional [:any]}} :up_arrow ["hyper_sublayer_a" 1]]
-    [{:key :l :modi {:optional [:any]}} :right_arrow ["hyper_sublayer_a" 1]]
+    [{:key :j :modi {:optional [:any]}} :left_arrow ["hyper_sublayer_text_navigation" 1]]
+    [{:key :k :modi {:optional [:any]}} :down_arrow ["hyper_sublayer_text_navigation" 1]]
+    [{:key :i :modi {:optional [:any]}} :up_arrow ["hyper_sublayer_text_navigation" 1]]
+    [{:key :l :modi {:optional [:any]}} :right_arrow ["hyper_sublayer_text_navigation" 1]]
 
-    [{:key :i :modi {:optional [:any]}} :!Oleft_arrow ["hyper_sublayer_a" 1]]
-    [{:key :o :modi {:optional [:any]}} :!Oright_arrow ["hyper_sublayer_a" 1]]
+    ; Option+Arrow to jump words
+    [{:key :u :modi {:optional [:any]}} :!Oleft_arrow ["hyper_sublayer_text_navigation" 1]]
+    [{:key :o :modi {:optional [:any]}} :!Oright_arrow ["hyper_sublayer_text_navigation" 1]]
 
-    [{:key :u :modi {:optional [:any]}} :!Cleft_arrow ["hyper_sublayer_a" 1]]
-    [{:key :p :modi {:optional [:any]}} :!Cright_arrow ["hyper_sublayer_a" 1]]
+    ; Command+Arrow to jump to beginning/end of line
+    [{:key :y :modi {:optional [:any]}} :!Cleft_arrow ["hyper_sublayer_text_navigation" 1]]
+    [{:key :p :modi {:optional [:any]}} :!Cright_arrow ["hyper_sublayer_text_navigation" 1]]
 
    ]}
 
@@ -193,54 +198,26 @@
 
   ;; PRODUCTIVITY APPS DIRECT HYPER LAYER - (NO OTHER MODIFIERS)
   ;; ALT-TAB
-  ;; Trigger AltTab AND enter alt_tab_mode so h/j/k/l act as arrows while the switcher is open.
-  {:des "CTRL+ALT+CMD+I: ALT-TAB FOR ACTIVE APP"
-   :rules [[{:key :i :modi {:optional [:any]}} [:!TOCi ["alt_tab_mode" 1]] ["hyper" 1]]]}
-  {:des "CTRL+ALT+CMD+U: ALT-TAB FOR ALL WINDOWS"
+  ;; Trigger AltTab AND enter alt_tab_mode so i/j/k/l act as arrows while the switcher is open.
+  ;; Which switcher each key opens is set in AltTab's own preferences, not here
+  ;; (swapped 2026-12-19): ⌃⌥⌘+I = all windows (most used), ⌃⌥⌘+U = active app only.
+  {:des "CTRL+ALT+CMD+I: ALT-TAB FOR ALL WINDOWS"
+   ;; ["alt_tab_mode" 0]: once a switcher is open, i falls through to the
+   ;; ALT-TAB ARROW-BASED NAVIGATION rule below (move up) instead of re-triggering this.
+   :rules [[{:key :i :modi {:optional [:any]}} [:!TOCi ["alt_tab_mode" 1]] [["hyper" 1] ["alt_tab_mode" 0]]]]}
+  {:des "CTRL+ALT+CMD+U: ALT-TAB FOR ACTIVE APP"
    :rules [[{:key :u :modi {:optional [:any]}} [:!TOCu ["alt_tab_mode" 1]] ["hyper" 1]]]}
 
-  ;; RIGHT SHIFT + BACKSPACE: alternative alt-tab. Emits the exact same
-  ;; ⌃⌥⌘+U as the "all windows" trigger above, so AltTab behaves identically to
-  ;; caps+u. Hold right_shift and tap backspace to cycle. Deliberately does NOT
-  ;; set alt_tab_mode (nothing on right_shift release would reset it, which would
-  ;; leave h/j/k/l hijacked). :mandatory consumes right_shift so the output is a
-  ;; clean ⌃⌥⌘+U with no stray shift.
-  {:des "RIGHT SHIFT + BACKSPACE: ALT-TAB FOR ALL WINDOWS"
-   :rules [{:type :basic
-            :from {:key_code :delete_or_backspace :modifiers {:mandatory [:right_shift]}}
-            :to [{:key_code :u :modifiers [:left_control :left_option :left_command]}]}]}
-
-  ;; RIGHT SHIFT + W: alternative alt-tab via AltTab's ⌘+Tab shortcut (all
-  ;; windows). Hold right_shift and tap w to cycle; release right_shift to pick.
-  ;; Same pattern as right shift + backspace above. Tradeoff: right shift can no
-  ;; longer type a capital W (use left shift).
-  ;; While engaged, rshift_alt_tab=1 so right shift + b steps backwards (⌘+←).
-  ;; The right_shift rule passes the key through unchanged; it only exists to
-  ;; clear rshift_alt_tab on release, so capital B still works outside the switcher.
-  {:des "RIGHT SHIFT + W: ALT-TAB (CMD+TAB), + B: BACKWARDS"
-   :rules [{:type :basic
-            :from {:key_code :right_shift :modifiers {:optional [:any]}}
-            :to [{:key_code :right_shift}]
-            :to_after_key_up [{:set_variable {:name "rshift_alt_tab" :value 0}}]}
-           {:type :basic
-            :from {:key_code :w :modifiers {:mandatory [:right_shift]}}
-            :to [{:set_variable {:name "rshift_alt_tab" :value 1}}
-                 {:key_code :tab :modifiers [:left_command]}]}
-           {:type :basic
-            :from {:key_code :b :modifiers {:mandatory [:right_shift]}}
-            :to [{:key_code :left_arrow :modifiers [:left_command]}]
-            :conditions [{:type :variable_if :name "rshift_alt_tab" :value 1}]}]}
-
-  ;; ALT-TAB VIM NAVIGATION: while the switcher is open (alt_tab_mode=1), send hyper+h/j/k/l so the
+  ;; ALT-TAB ARROW-BASED NAVIGATION: while the switcher is open (alt_tab_mode=1), send hyper+h/j/k/l so the
   ;; ⌃⌥⌘ hold modifiers stay present (keeping the switcher open) and AltTab's native "vim keys"
   ;; setting moves the selection. Placed before the pure-hyper k / universal j,l / Chrome h rules.
   ;; ALT-TAB trigger must be ⌃⌥⌘ in order for this to work
   {:des "ALT-TAB: H/J/K/L -> CTRL+ALT+CMD+H/J/K/L"
   ;; OPTION 1: h, j, k, l are used as traditional vim keys
-   :rules [[{:key :h :modi {:optional [:any]}} :!TOCleft_arrow ["alt_tab_mode" 1]]
+   :rules [[{:key :j :modi {:optional [:any]}} :!TOCleft_arrow ["alt_tab_mode" 1]]
            [{:key :l :modi {:optional [:any]}} :!TOCright_arrow ["alt_tab_mode" 1]]
-           [{:key :k :modi {:optional [:any]}} :!TOCup_arrow ["alt_tab_mode" 1]]
-           [{:key :j :modi {:optional [:any]}} :!TOCdown_arrow ["alt_tab_mode" 1]]]
+           [{:key :i :modi {:optional [:any]}} :!TOCup_arrow ["alt_tab_mode" 1]]
+           [{:key :k :modi {:optional [:any]}} :!TOCdown_arrow ["alt_tab_mode" 1]]]
            }
 
    ;; OPTION 2: i, j, k, l are remappped to arrow key to be like the arrow pad
