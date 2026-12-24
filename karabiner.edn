@@ -200,11 +200,11 @@
   ;; ALT-TAB
   ;; Trigger AltTab AND enter alt_tab_mode so i/j/k/l act as arrows while the switcher is open.
   ;; Which switcher each key opens is set in AltTab's own preferences, not here
-  ;; (swapped 2026-12-19): ⌃⌥⌘+I = all windows (most used), ⌃⌥⌘+U = active app only.
-  {:des "CTRL+ALT+CMD+I: ALT-TAB FOR ALL WINDOWS"
-   ;; ["alt_tab_mode" 0]: once a switcher is open, i falls through to the
-   ;; ALT-TAB ARROW-BASED NAVIGATION rule below (move up) instead of re-triggering this.
-   :rules [[{:key :i :modi {:optional [:any]}} [:!TOCi ["alt_tab_mode" 1]] [["hyper" 1] ["alt_tab_mode" 0]]]]}
+  ;; (swapped 2026-12-19): ⌃⌥⌘+; = all windows (most used), ⌃⌥⌘+U = active app only.
+  ;; All windows moved from i to ; on 2026-12-24 (i now toggles the browser sidebar).
+  ;; Pressing ; again while the switcher is open re-sends ⌃⌥⌘+; = next window, like u.
+  {:des "CTRL+ALT+CMD+SEMICOLON: ALT-TAB FOR ALL WINDOWS"
+   :rules [[{:key :semicolon :modi {:optional [:any]}} [:!TOCsemicolon ["alt_tab_mode" 1]] ["hyper" 1]]]}
   {:des "CTRL+ALT+CMD+U: ALT-TAB FOR ACTIVE APP"
    :rules [[{:key :u :modi {:optional [:any]}} [:!TOCu ["alt_tab_mode" 1]] ["hyper" 1]]]}
 
@@ -425,18 +425,21 @@
   ;; web pages can swallow cmd+shift+l (e.g. Google Docs uses it for "left align").
   ;; Older note: Bitwarden's autofill was remapped to ctrl+shift+l in Chrome so it
   ;; wouldn't clash with cmd+shift+l -- no longer needed for this rule.
-  {:des "Chrome: hyper+semicolon to expand/collapse vertical tabs sidebar (via Hammerspoon)"
+  ;; Moved from hyper+; to hyper+i on 2026-12-24 (; is now AltTab all windows).
+  ;; While AltTab is open, i means "up" instead: that rule (ALT-TAB ARROW-BASED
+  ;; NAVIGATION) sits earlier in this file, so it wins.
+  {:des "Chrome: hyper+i to expand/collapse vertical tabs sidebar (via Hammerspoon)"
     :rules [{:type :basic
-            :from {:key_code :semicolon}
+            :from {:key_code :i}
             :to [{:shell_command "open -g 'hammerspoon://toggle-vertical-tabs'"}]
             :conditions [{:type :variable_if :name "hyper" :value 1}
                          {:type :frontmost_application_if
                             :bundle_identifiers ["^com\\.google\\.Chrome$"]}]}]}
 
   ;; FIREFOX
-  {:des "Firefox: hyper+semicolon to ctrl+z (expand/collapse sidebar)"
+  {:des "Firefox: hyper+i to ctrl+z (expand/collapse sidebar)"
     :rules [{:type :basic
-            :from {:key_code :semicolon}
+            :from {:key_code :i}
             :to [{:key_code :z :modifiers [:left_control]}]
             :conditions [{:type :variable_if :name "hyper" :value 1}
                          {:type :frontmost_application_if
