@@ -270,20 +270,36 @@ sheetsFilterMenu = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function
 end)
 sheetsFilterMenu:start()
 
--- CHROME TAB SEARCH FROM ANY APP: hyper+o arrives here as F19 (emitted by Karabiner),
--- but only when Chrome is NOT frontmost -- inside Chrome, Karabiner sends cmd+shift+a directly.
--- Brings forward exactly ONE Chrome browser window, then opens tab search (cmd+shift+a).
+-- BROWSER TAB SEARCH FROM ANY APP: hyper+o arrives here as F19 (emitted by Karabiner),
+-- but only when neither Chrome nor Firefox is frontmost -- inside either browser,
+-- Karabiner sends cmd+shift+a directly (tab search in both; Firefox added it in v159).
+-- Which browser (added 2026-12-24): the one you used most recently. A watcher below
+-- remembers the last of Chrome/Firefox to become the active app. Right after a
+-- Hammerspoon reload nothing is remembered yet, so it falls back to whichever
+-- browser has the frontmost window. If the remembered browser has quit, the other is used.
+-- Brings forward exactly ONE window of that browser, then opens tab search (cmd+shift+a).
 -- Which window:
---   1. The topmost Chrome window that is at least partly showing on any monitor, so
---      whenever possible nothing you were looking at gets covered.
---   2. Otherwise, the most recently used Chrome window on the current Space.
---   3. Otherwise (Chrome not running, or only minimized windows): do nothing.
+--   1. The topmost window of that browser that is at least partly showing on any
+--      monitor, so whenever possible nothing you were looking at gets covered.
+--   2. Otherwise, its most recently used window on the current Space.
+--   3. Otherwise (not running, or only minimized windows): do nothing.
 -- Chrome App windows (Slack, Calendar, Meet) report their own bundle IDs
--- (com.google.Chrome.app.*), so the exact bundle-ID check skips them.
--- Uses window:focus() instead of activating Chrome, because activating the app (what
--- AppleScript's "activate" / "set frontmost" do) brings EVERY Chrome window forward.
+-- (com.google.Chrome.app.*), so the exact bundle-ID checks skip them: using
+-- Slack doesn't count as "using Chrome".
+-- Uses window:focus() instead of activating the app, because activating the app (what
+-- AppleScript's "activate" / "set frontmost" do) brings EVERY window of it forward.
 local CHROME_ID = "com.google.Chrome"
+local FIREFOX_ID = "org.mozilla.firefox"
 local MIN_VISIBLE_AREA = 10000   -- px²: a sliver smaller than ~100x100 doesn't count as "showing"
+
+-- Globals (not locals) so they aren't garbage-collected.
+lastBrowserID = nil
+browserWatcher = hs.application.watcher.new(function(_, event, app)
+  if event ~= hs.application.watcher.activated or not app then return end
+  local id = app:bundleID()
+  if id == CHROME_ID or id == FIREFOX_ID then lastBrowserID = id end
+end)
+browserWatcher:start()
 
 -- Pieces of rectangle r left over after cutting out rectangle c (0 to 4 rectangles).
 local function subtractRect(r, c)
@@ -315,12 +331,12 @@ local function uncoveredArea(frame, coveringFrames)
 end
 
 -- Walk on-screen windows front to back, remembering every frame above the current one.
-local function pickChromeWindow()
-  if not hs.application.get(CHROME_ID) then return nil end   -- not running: do nothing
+local function pickBrowserWindow(bundleID)
+  if not hs.application.get(bundleID) then return nil end   -- not running: do nothing
   local above, mostRecent = {}, nil
   for _, w in ipairs(hs.window.orderedWindows()) do
     local app = w:application()
-    if app and app:bundleID() == CHROME_ID and w:isStandard() then
+    if app and app:bundleID() == bundleID and w:isStandard() then
       mostRecent = mostRecent or w
       if uncoveredArea(w:frame(), above) >= MIN_VISIBLE_AREA then return w end
     end
@@ -329,30 +345,43 @@ local function pickChromeWindow()
   return mostRecent
 end
 
--- Global (not local) so the timer isn't garbage-collected mid-wait.
-chromeTabSearchTimer = nil
+-- Which browser hyper+o should use: the remembered one if it's still running,
+-- otherwise whichever browser owns the frontmost window, otherwise Chrome.
+local function chooseBrowser()
+  if lastBrowserID and hs.application.get(lastBrowserID) then return lastBrowserID end
+  for _, w in ipairs(hs.window.orderedWindows()) do
+    local app = w:application()
+    local id = app and app:bundleID()
+    if id == CHROME_ID or id == FIREFOX_ID then return id end
+  end
+  return CHROME_ID
+end
 
-local function chromeTabSearch()
-  local win = pickChromeWindow()
+-- Global (not local) so the timer isn't garbage-collected mid-wait.
+browserTabSearchTimer = nil
+
+local function browserTabSearch()
+  local browserID = chooseBrowser()
+  local win = pickBrowserWindow(browserID)
   if not win then return end
   win:focus()
-  -- Wait (up to ~1s) until Chrome is actually frontmost, so cmd+shift+a can't
-  -- land in the app we just left.
-  if chromeTabSearchTimer then chromeTabSearchTimer:stop() end
+  -- Wait (up to ~1s) until that browser is actually frontmost, so cmd+shift+a
+  -- can't land in the app we just left.
+  if browserTabSearchTimer then browserTabSearchTimer:stop() end
   local tries = 0
-  chromeTabSearchTimer = hs.timer.doEvery(0.05, function()
+  browserTabSearchTimer = hs.timer.doEvery(0.05, function()
     tries = tries + 1
     local front = hs.application.frontmostApplication()
-    if front and front:bundleID() == CHROME_ID then
-      chromeTabSearchTimer:stop()
+    if front and front:bundleID() == browserID then
+      browserTabSearchTimer:stop()
       hs.eventtap.keyStroke({ "cmd", "shift" }, "a", 0)
     elseif tries >= 20 then
-      chromeTabSearchTimer:stop()
+      browserTabSearchTimer:stop()
     end
   end)
 end
 
-hs.hotkey.bind({}, "f19", chromeTabSearch)   -- hyper+o outside Chrome
+hs.hotkey.bind({}, "f19", browserTabSearch)   -- hyper+o outside Chrome/Firefox
 
 -- CHROME VERTICAL TABS TOGGLE: hyper+; in Chrome arrives here as the URL
 -- hammerspoon://toggle-vertical-tabs (opened by Karabiner). Clicks the View menu's
@@ -371,7 +400,7 @@ end)
 -- JUMP TO A NAMED CHROME TAB: MEGA (RCTRL) + a letter arrives here as a spare F-key
 -- (emitted by Karabiner). Each binding at the bottom names one exact tab title.
 -- Finds the Chrome tab with that title, makes it the active tab in its window, and
--- brings forward ONLY that window (same window:focus() approach as chromeTabSearch
+-- brings forward ONLY that window (same window:focus() approach as browserTabSearch
 -- above, so other Chrome windows stay where they are).
 -- If several tabs match, picks the most recently OPENED one: Chrome numbers tabs in
 -- creation order, so the highest tab id wins. Chrome can't report "most recently viewed".

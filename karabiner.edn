@@ -403,23 +403,24 @@
   ;; bundle_identifiers are regexes, so the hyper+o rules anchor with ^...$ --
   ;; otherwise "com.google.Chrome" also matches Chrome Apps (com.google.Chrome.app.*)
   ;; like Slack/Calendar/Meet.
-  {:des "Chrome: caps-lock+o to cmd+shift+a (tab search)"
+  ;; Firefox added 2026-12-24: cmd+shift+a is tab search there too (Firefox 159+).
+  {:des "Chrome/Firefox: caps-lock+o to cmd+shift+a (tab search)"
     :rules [{:type :basic
             :from {:key_code :o}
             :to [{:key_code :a :modifiers [:left_command :left_shift]}]
             :conditions [{:type :variable_if :name "hyper" :value 1}
                          {:type :frontmost_application_if
-                            :bundle_identifiers ["^com\\.google\\.Chrome$"]}]}]}
+                            :bundle_identifiers ["^com\\.google\\.Chrome$" "^org\\.mozilla\\.firefox$"]}]}]}
   ;; From any other app (including Chrome Apps): send F19, which Hammerspoon
-  ;; (init.lua, "CHROME TAB SEARCH FROM ANY APP") turns into "raise one Chrome
-  ;; browser window, then open tab search". The window-picking logic lives there.
-  {:des "Not Chrome: caps-lock+o -> F19 (Hammerspoon: Chrome window + tab search)"
+  ;; (init.lua, "BROWSER TAB SEARCH FROM ANY APP") turns into "raise one window of
+  ;; whichever browser you used last, then open tab search". That logic lives there.
+  {:des "Not Chrome/Firefox: caps-lock+o -> F19 (Hammerspoon: last-used browser + tab search)"
     :rules [{:type :basic
             :from {:key_code :o}
             :to [{:key_code :f19}]
             :conditions [{:type :variable_if :name "hyper" :value 1}
                          {:type :frontmost_application_unless
-                            :bundle_identifiers ["^com\\.google\\.Chrome$"]}]}]}
+                            :bundle_identifiers ["^com\\.google\\.Chrome$" "^org\\.mozilla\\.firefox$"]}]}]}
   ;; Clicks Chrome's View > "Collapse/Expand Vertical Tabs" menu item via Hammerspoon
   ;; (init.lua, "CHROME VERTICAL TABS TOGGLE") instead of sending cmd+shift+l, because
   ;; web pages can swallow cmd+shift+l (e.g. Google Docs uses it for "left align").
